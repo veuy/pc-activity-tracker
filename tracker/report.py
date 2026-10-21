@@ -53,6 +53,40 @@ def summary(
     }
 
 
+def daily_breakdown(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    db_path: Optional[str] = None,
+) -> list:
+    """Per-day totals and app breakdown, sorted by date ascending."""
+    sessions = storage.get_sessions(start_date, end_date, db_path)
+    days: dict = {}
+    for s in sessions:
+        d = s["duration_seconds"] or 0
+        if d <= 0:
+            continue
+        day = days.setdefault(s["date"], {"total": 0.0, "apps": defaultdict(float)})
+        day["total"] += d
+        day["apps"][s["app_name"]] += d
+
+    result = []
+    for date_str in sorted(days):
+        day = days[date_str]
+        grand = day["total"] or 1.0
+        apps = [
+            {
+                "app_name": name,
+                "seconds": round(secs, 1),
+                "percent": round(secs / grand * 100.0, 1),
+            }
+            for name, secs in sorted(day["apps"].items(), key=lambda kv: kv[1], reverse=True)
+        ]
+        result.append(
+            {"date": date_str, "total_seconds": round(day["total"], 1), "apps": apps}
+        )
+    return result
+
+
 def timeline(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,

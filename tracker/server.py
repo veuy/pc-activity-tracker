@@ -101,6 +101,8 @@ class Handler(BaseHTTPRequestHandler):
                     "available": autostart.is_frozen(),
                 }
             )
+        elif path == "/api/days":
+            self._send_json({"days": report.daily_breakdown(start, end)})
         elif path == "/api/export":
             fmt = (query.get("format") or ["json"])[0]
             self._export(fmt, start, end)
