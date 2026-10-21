@@ -152,5 +152,26 @@ $("#search").addEventListener("input", () => renderApps(cachedApps));
 
 window.addEventListener("resize", () => renderChart(cachedTimeline.labels, cachedTimeline.seconds));
 
+$("#autostartToggle").addEventListener("change", async (e) => {
+  const res = await fetch("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ autostart: e.target.checked }),
+  });
+  const data = await res.json();
+  e.target.checked = data.autostart;
+});
+
+async function loadSettings() {
+  try {
+    const s = await fetchJSON("/api/settings");
+    const toggle = $("#autostartToggle");
+    toggle.checked = s.autostart;
+    toggle.disabled = !s.available;
+    $("#autostartUnavailable").hidden = s.available;
+  } catch (err) { /* ignore */ }
+}
+
+loadSettings();
 load();
 setInterval(load, 60000);

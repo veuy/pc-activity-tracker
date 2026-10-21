@@ -54,6 +54,21 @@
         <ul id="apps" class="apps"></ul>
         <div id="empty" class="empty" hidden>No activity recorded for this period.</div>
       </section>
+
+      <section class="panel settings">
+        <div class="panel-head"><h2>Settings</h2></div>
+        <div class="setting-row">
+          <div class="setting-text">
+            <span class="setting-label">Start with Windows</span>
+            <span class="setting-desc">Launch automatically when you sign in</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="autostartToggle">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div id="autostartUnavailable" class="empty" hidden>Auto-start is only available in the packaged app (.exe).</div>
+      </section>
     </main>
   </div>
   <script src="app.js"></script>

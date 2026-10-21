@@ -5,7 +5,7 @@ import argparse
 import threading
 from datetime import date, timedelta
 
-from . import config, icon, report, server, state, storage, watcher
+from . import autostart, config, icon, report, server, state, storage, watcher
 
 
 def _format_seconds(secs: float) -> str:
@@ -38,6 +38,8 @@ def _shutdown(w: watcher.Watcher, httpd, tray_icon=None) -> None:
 def _run_full(settings: dict, use_tray: bool) -> None:
     from . import window as window_mod
 
+    autostart.repair()
+
     app_state = state.state
     w = watcher.Watcher(settings, app_state)
     w.start()
@@ -68,6 +70,13 @@ def _create_tray(settings: dict, w: watcher.Watcher, dashboard):
     def on_pause(icon, item):
         w.toggle_pause()
 
+    def on_toggle_autostart(icon, item):
+        if autostart.is_enabled():
+            autostart.disable()
+        else:
+            autostart.enable()
+        icon.update_menu()
+
     def on_exit(icon, item):
         icon.stop()
         dashboard.quit()
@@ -75,6 +84,12 @@ def _create_tray(settings: dict, w: watcher.Watcher, dashboard):
     menu = pystray.Menu(
         pystray.MenuItem("Open Dashboard", on_open, default=True),
         pystray.MenuItem("Pause / Resume Tracking", on_pause),
+        pystray.MenuItem(
+            "Start with Windows",
+            on_toggle_autostart,
+            checked=lambda item: autostart.is_enabled(),
+            enabled=lambda item: autostart.is_frozen(),
+        ),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Exit", on_exit),
     )
