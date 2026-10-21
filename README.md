@@ -9,6 +9,7 @@ A lightweight Windows app that tracks which apps you use and for how long, while
 - Everything stored locally — no cloud, no account
 - Clean dark/maroon dashboard in its own window (no browser)
 - Lives in the system tray — closing the window keeps it running
+- Optional "Start with Windows" — toggle in the dashboard or tray menu
 
 ## How to use it
 

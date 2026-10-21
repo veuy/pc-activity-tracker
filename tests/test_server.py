@@ -1,5 +1,6 @@
 import json
 import threading
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -32,6 +33,34 @@ def test_api_endpoints(tmp_path, monkeypatch):
 
         with urllib.request.urlopen(f"{base}/") as r:
             assert b"Activity" in r.read()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_settings_api():
+    httpd = server.make_server({"host": "127.0.0.1", "port": 0})
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = httpd.server_address[1]
+    base = f"http://127.0.0.1:{port}"
+    try:
+        with urllib.request.urlopen(f"{base}/api/settings") as r:
+            data = json.loads(r.read())
+        assert data["autostart"] is False
+        assert data["available"] is False
+
+        req = urllib.request.Request(
+            f"{base}/api/settings",
+            data=json.dumps({"autostart": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(req)
+            assert False, "expected 400 when not frozen"
+        except urllib.error.HTTPError as e:
+            assert e.code == 400
     finally:
         httpd.shutdown()
         httpd.server_close()

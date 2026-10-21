@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import config, report, state
+from . import autostart, config, report, state
 
 _CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -46,6 +46,35 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._serve_static(path)
 
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == "/api/settings":
+            self._handle_settings_post()
+        else:
+            self._send_json({"error": "not found"}, status=404)
+
+    def _handle_settings_post(self) -> None:
+        try:
+            data = json.loads(self._read_body() or "{}")
+        except json.JSONDecodeError:
+            self._send_json({"error": "invalid JSON"}, status=400)
+            return
+        enabled = bool(data.get("autostart", False))
+        if enabled:
+            if not autostart.enable():
+                self._send_json({"error": "autostart unavailable (not packaged)"}, status=400)
+                return
+        else:
+            autostart.disable()
+        self._send_json({"autostart": autostart.is_enabled()})
+
+    def _read_body(self) -> str:
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        if length <= 0:
+            return ""
+        return self.rfile.read(length).decode("utf-8")
+
     def _handle_api(self, path: str, query: dict) -> None:
         rng = (query.get("range") or ["today"])[0]
         start, end = _range_bounds(rng, query)
@@ -63,6 +92,13 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "tracking": state.state.tracking,
                     "paused": state.state.paused,
+                }
+            )
+        elif path == "/api/settings":
+            self._send_json(
+                {
+                    "autostart": autostart.is_enabled(),
+                    "available": autostart.is_frozen(),
                 }
             )
         elif path == "/api/export":
