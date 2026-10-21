@@ -18,8 +18,17 @@
         <button data-range="today" class="active">Today</button>
         <button data-range="7d">7 days</button>
         <button data-range="30d">30 days</button>
+        <button data-range="custom">Custom</button>
       </nav>
     </header>
+
+    <div class="date-range" id="dateRange" hidden>
+      <span class="date-label">From</span>
+      <input type="date" id="startDate">
+      <span class="date-label">To</span>
+      <input type="date" id="endDate">
+      <button id="resetDates" class="btn">Reset</button>
+    </div>
 
     <main>
       <section class="cards">
@@ -40,6 +49,15 @@
       <section class="panel">
         <div class="panel-head"><h2>Usage over time</h2></div>
         <div class="chart-wrap"><canvas id="chart" height="180"></canvas></div>
+      </section>
+
+      <section class="panel" id="dayPanel">
+        <div class="panel-head">
+          <h2>Activity by day</h2>
+          <button id="sortToggle" class="btn">Newest first</button>
+        </div>
+        <ul id="days" class="days"></ul>
+        <div id="daysEmpty" class="empty" hidden>No activity in this range.</div>
       </section>
 
       <section class="panel">

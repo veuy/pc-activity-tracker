@@ -1,8 +1,9 @@
 "use strict";
 
-const state = { range: "today" };
+const state = { range: "today", customStart: null, customEnd: null, sortAsc: false };
 let cachedApps = [];
 let cachedTimeline = { labels: [], seconds: [] };
+let cachedDays = [];
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -26,13 +27,48 @@ async function fetchJSON(url) {
   return res.json();
 }
 
+function todayISO() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function formatDate(s) {
+  const [y, m, d] = s.split("-").map(Number);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${months[m - 1]} ${d}, ${y}`;
+}
+
+function rangeQuery() {
+  if (state.range === "custom") {
+    const s = state.customStart || "";
+    const e = state.customEnd || "";
+    if (!s || !e) return null;
+    return `custom&start=${s}&end=${e}`;
+  }
+  return state.range;
+}
+
 async function load() {
-  const r = state.range;
+  const q = rangeQuery();
+  updateDayPanelVisibility();
+  if (q === null) {
+    renderEmptyState();
+    try {
+      renderStatus(await fetchJSON("/api/status"));
+    } catch (err) {
+      renderStatus({ tracking: false, paused: false });
+    }
+    return;
+  }
   try {
-    const [summary, timeline, apps, status] = await Promise.all([
-      fetchJSON(`/api/summary?range=${r}`),
-      fetchJSON(`/api/timeline?range=${r}`),
-      fetchJSON(`/api/apps?range=${r}`),
+    const [summary, timeline, apps, days, status] = await Promise.all([
+      fetchJSON(`/api/summary?range=${q}`),
+      fetchJSON(`/api/timeline?range=${q}`),
+      fetchJSON(`/api/apps?range=${q}`),
+      fetchJSON(`/api/days?range=${q}`),
       fetchJSON("/api/status"),
     ]);
     cachedApps = apps.apps;
@@ -40,12 +76,29 @@ async function load() {
     renderSummary(summary);
     renderChart(timeline.labels, timeline.seconds);
     renderApps(cachedApps);
+    renderDays(days.days);
     renderStatus(status);
-    $("#exportCsv").href = `/api/export?format=csv&range=${r}`;
-    $("#exportJson").href = `/api/export?format=json&range=${r}`;
+    $("#exportCsv").href = `/api/export?format=csv&range=${q}`;
+    $("#exportJson").href = `/api/export?format=json&range=${q}`;
   } catch (err) {
     renderStatus({ tracking: false, paused: false });
   }
+}
+
+function renderEmptyState() {
+  cachedApps = [];
+  cachedTimeline = { labels: [], seconds: [] };
+  cachedDays = [];
+  renderSummary({ total_seconds: 0, app_count: 0, top_app: null });
+  renderChart([], []);
+  renderApps([]);
+  renderDays([]);
+  $("#exportCsv").href = "#";
+  $("#exportJson").href = "#";
+}
+
+function updateDayPanelVisibility() {
+  $("#dayPanel").hidden = state.range !== "custom";
 }
 
 function renderSummary(s) {
@@ -70,6 +123,47 @@ function renderApps(apps) {
       </div>
       <div class="bar"><div class="bar-fill" style="width:${Math.min(100, a.percent)}%"></div></div>
     `;
+    list.appendChild(li);
+  }
+}
+
+function renderDays(days) {
+  cachedDays = days;
+  const list = $("#days");
+  list.innerHTML = "";
+  const sorted = state.sortAsc ? [...days] : [...days].reverse();
+  $("#daysEmpty").hidden = sorted.length !== 0;
+  for (const d of sorted) {
+    const li = document.createElement("li");
+    li.className = "day-row";
+    const top = d.apps.slice(0, 5);
+    const rest = d.apps.slice(5);
+    const appRow = (a) =>
+      `<div class="day-app"><span class="name">${escapeHtml(a.app_name)}</span><span class="time">${fmt(a.seconds)} · ${a.percent.toFixed(0)}%</span></div>`;
+    const moreButton = rest.length
+      ? `<button class="day-more-btn" data-expanded="false">+${rest.length} more apps</button>`
+      : "";
+    li.innerHTML = `
+      <div class="day-head">
+        <span class="day-date">${escapeHtml(formatDate(d.date))}</span>
+        <span class="day-total">${fmt(d.total_seconds)}</span>
+      </div>
+      <div class="day-apps">
+        ${top.map(appRow).join("")}
+        <div class="day-apps-more" hidden>${rest.map(appRow).join("")}</div>
+        ${moreButton}
+      </div>
+    `;
+    const btn = li.querySelector(".day-more-btn");
+    if (btn) {
+      btn.addEventListener("click", () => {
+        const moreEl = li.querySelector(".day-apps-more");
+        const expanded = btn.dataset.expanded === "true";
+        moreEl.hidden = expanded;
+        btn.dataset.expanded = expanded ? "false" : "true";
+        btn.textContent = expanded ? `+${rest.length} more apps` : "Show less";
+      });
+    }
     list.appendChild(li);
   }
 }
@@ -144,8 +238,51 @@ document.querySelectorAll("#range button").forEach((btn) => {
     document.querySelectorAll("#range button").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     state.range = btn.dataset.range;
+    if (state.range === "custom") {
+      if (!state.customStart) state.customStart = todayISO();
+      if (!state.customEnd) state.customEnd = todayISO();
+      $("#startDate").value = state.customStart;
+      $("#endDate").value = state.customEnd;
+      $("#dateRange").hidden = false;
+    } else {
+      $("#dateRange").hidden = true;
+    }
     load();
   });
+});
+
+function activateCustomRange() {
+  state.range = "custom";
+  document.querySelectorAll("#range button").forEach((b) => b.classList.remove("active"));
+  document.querySelector("#range button[data-range='custom']").classList.add("active");
+  $("#dateRange").hidden = false;
+}
+
+$("#startDate").addEventListener("change", (e) => {
+  state.customStart = e.target.value;
+  activateCustomRange();
+  load();
+});
+$("#endDate").addEventListener("change", (e) => {
+  state.customEnd = e.target.value;
+  activateCustomRange();
+  load();
+});
+$("#resetDates").addEventListener("click", () => {
+  state.range = "custom";
+  state.customStart = "";
+  state.customEnd = "";
+  $("#startDate").value = "";
+  $("#endDate").value = "";
+  document.querySelectorAll("#range button").forEach((b) => b.classList.remove("active"));
+  document.querySelector("#range button[data-range='custom']").classList.add("active");
+  $("#dateRange").hidden = false;
+  load();
+});
+$("#sortToggle").addEventListener("click", () => {
+  state.sortAsc = !state.sortAsc;
+  $("#sortToggle").textContent = state.sortAsc ? "Oldest first" : "Newest first";
+  renderDays(cachedDays);
 });
 
 $("#search").addEventListener("input", () => renderApps(cachedApps));

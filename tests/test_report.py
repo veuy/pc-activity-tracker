@@ -49,3 +49,21 @@ def test_export(tmp_path):
     assert "Code.exe" in csv_text
     js = report.export_json("2026-10-20", "2026-10-20", db)
     assert '"app_name": "Code.exe"' in js
+
+
+def test_daily_breakdown(tmp_path):
+    db = str(tmp_path / "t.db")
+    storage.init_db(db)
+    s = storage.start_session("Code.exe", "a", started_at=1000.0, date="2026-10-19", db_path=db)
+    storage.end_session(s, ended_at=1360.0, db_path=db)  # 360s on 10-19
+    s = storage.start_session("Code.exe", "c", started_at=1000.0, date="2026-10-20", db_path=db)
+    storage.end_session(s, ended_at=1120.0, db_path=db)  # 120s on 10-20
+    s = storage.start_session("Chrome.exe", "b", started_at=1000.0, date="2026-10-20", db_path=db)
+    storage.end_session(s, ended_at=1180.0, db_path=db)  # 180s on 10-20
+
+    days = report.daily_breakdown("2026-10-19", "2026-10-20", db)
+    assert [d["date"] for d in days] == ["2026-10-19", "2026-10-20"]
+    assert days[0]["total_seconds"] == 360.0
+    assert days[0]["apps"][0]["app_name"] == "Code.exe"
+    assert days[1]["total_seconds"] == 300.0
+    assert {a["app_name"] for a in days[1]["apps"]} == {"Code.exe", "Chrome.exe"}

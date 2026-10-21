@@ -31,6 +31,14 @@ def test_api_endpoints(tmp_path, monkeypatch):
         with urllib.request.urlopen(f"{base}/api/status") as r:
             assert "tracking" in json.loads(r.read())
 
+        with urllib.request.urlopen(
+            f"{base}/api/days?range=custom&start=2026-10-20&end=2026-10-20"
+        ) as r:
+            days = json.loads(r.read())["days"]
+        assert len(days) == 1
+        assert days[0]["date"] == "2026-10-20"
+        assert days[0]["total_seconds"] == 360.0
+
         with urllib.request.urlopen(f"{base}/") as r:
             assert b"Activity" in r.read()
     finally:
