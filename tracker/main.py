@@ -1,0 +1,142 @@
+"""Entry point: tray icon, watcher loop, and dashboard server."""
+from __future__ import annotations
+
+import argparse
+import threading
+from datetime import date, timedelta
+
+from . import config, icon, report, server, state, storage, watcher
+
+
+def _format_seconds(secs: float) -> str:
+    secs = int(round(secs))
+    h, rem = divmod(secs, 3600)
+    m, s = divmod(rem, 60)
+    if h:
+        return f"{h}h {m:02d}m"
+    if m:
+        return f"{m}m {s:02d}s"
+    return f"{s}s"
+
+
+def _dashboard_url(settings: dict) -> str:
+    return f"http://{settings['host']}:{settings['port']}/"
+
+
+def _shutdown(w: watcher.Watcher, httpd, tray_icon=None) -> None:
+    w.stop()
+    w.join(timeout=3)
+    if tray_icon is not None:
+        try:
+            tray_icon.stop()
+        except Exception:
+            pass
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def _run_full(settings: dict, use_tray: bool) -> None:
+    from . import window as window_mod
+
+    app_state = state.state
+    w = watcher.Watcher(settings, app_state)
+    w.start()
+
+    httpd = server.make_server(settings)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+    dashboard = window_mod.DashboardWindow(_dashboard_url(settings), close_to_tray=use_tray)
+    dashboard.create(hidden=not settings.get("launch_dashboard_on_start", True))
+
+    tray_icon = None
+    if use_tray:
+        tray_icon = _create_tray(settings, w, dashboard)
+        tray_icon.run_detached()
+
+    # Blocks the main thread until the native window is destroyed (Exit).
+    dashboard.start()
+
+    _shutdown(w, httpd, tray_icon)
+
+
+def _create_tray(settings: dict, w: watcher.Watcher, dashboard):
+    import pystray
+
+    def on_open(icon, item):
+        dashboard.show()
+
+    def on_pause(icon, item):
+        w.toggle_pause()
+
+    def on_exit(icon, item):
+        icon.stop()
+        dashboard.quit()
+
+    menu = pystray.Menu(
+        pystray.MenuItem("Open Dashboard", on_open, default=True),
+        pystray.MenuItem("Pause / Resume Tracking", on_pause),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Exit", on_exit),
+    )
+    return pystray.Icon(
+        "pc-activity-tracker", icon.make_icon_image(), "PC Activity Tracker", menu
+    )
+
+
+def _print_report(kind: str) -> None:
+    today = date.today().isoformat()
+    if kind == "week":
+        start = (date.today() - timedelta(days=6)).isoformat()
+        end = today
+    else:
+        start = end = today
+    summ = report.summary(start, end)
+    print(f"Active time : {_format_seconds(summ['total_seconds'])}")
+    print(f"Apps used   : {summ['app_count']}")
+    print(f"Top app     : {summ['top_app'] or '-'}")
+    print()
+    print(f"{'App':<40} {'Time':>12} {'%':>6}")
+    print("-" * 60)
+    for a in summ["apps"]:
+        print(f"{a['app_name']:<40} {_format_seconds(a['seconds']):>12} {a['percent']:>5.1f}%")
+
+
+def _print_export(fmt: str) -> None:
+    if fmt == "csv":
+        print(report.export_csv(), end="")
+    else:
+        print(report.export_json())
+
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description="PC Activity Tracker")
+    parser.add_argument("--report", choices=["today", "week"], help="print a report and exit")
+    parser.add_argument("--export", choices=["csv", "json"], help="export all sessions and exit")
+    parser.add_argument("--no-tray", action="store_true", help="run the window without a tray icon (closing quits)")
+    parser.add_argument("--serve-only", action="store_true", help="run only the dashboard server")
+    args = parser.parse_args(argv)
+
+    settings = config.load_settings()
+    storage.init_db()
+    storage.cleanup_open_sessions()
+
+    if args.report:
+        _print_report(args.report)
+        return
+    if args.export:
+        _print_export(args.export)
+        return
+    if args.serve_only:
+        httpd = server.make_server(settings)
+        print(f"Dashboard: {_dashboard_url(settings)}")
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            httpd.server_close()
+        return
+
+    _run_full(settings, use_tray=not args.no_tray)
+
+
+if __name__ == "__main__":
+    main()

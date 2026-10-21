@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PC Activity Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo"></span>
+        <h1>Activity</h1>
+      </div>
+      <div class="status" id="status">● …</div>
+      <nav class="range" id="range">
+        <button data-range="today" class="active">Today</button>
+        <button data-range="7d">7 days</button>
+        <button data-range="30d">30 days</button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="cards">
+        <div class="card">
+          <span class="label">Active time</span>
+          <span class="value" id="total">—</span>
+        </div>
+        <div class="card">
+          <span class="label">Top app</span>
+          <span class="value" id="topApp">—</span>
+        </div>
+        <div class="card">
+          <span class="label">Apps used</span>
+          <span class="value" id="appCount">—</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Usage over time</h2></div>
+        <div class="chart-wrap"><canvas id="chart" height="180"></canvas></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Applications</h2>
+          <div class="actions">
+            <input type="search" id="search" placeholder="Search apps…">
+            <a id="exportCsv" class="btn" href="#">CSV</a>
+            <a id="exportJson" class="btn" href="#">JSON</a>
+          </div>
+        </div>
+        <ul id="apps" class="apps"></ul>
+        <div id="empty" class="empty" hidden>No activity recorded for this period.</div>
+      </section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

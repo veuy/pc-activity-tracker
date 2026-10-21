@@ -1,0 +1,153 @@
+"""SQLite persistence for activity sessions."""
+from __future__ import annotations
+
+import sqlite3
+import time
+from datetime import datetime
+from typing import Any, List, Optional
+
+from . import config
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    app_name TEXT NOT NULL,
+    window_title TEXT NOT NULL DEFAULT '',
+    started_at REAL NOT NULL,
+    ended_at REAL,
+    duration_seconds REAL NOT NULL DEFAULT 0,
+    date TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(date);
+CREATE INDEX IF NOT EXISTS idx_sessions_app ON sessions(app_name);
+"""
+
+
+def _connect(db_path: Optional[str] = None) -> sqlite3.Connection:
+    path = db_path or str(config.db_path())
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    return conn
+
+
+def _date_from_ts(ts: float) -> str:
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+
+
+def init_db(db_path: Optional[str] = None) -> None:
+    conn = _connect(db_path)
+    try:
+        conn.executescript(_SCHEMA)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def cleanup_open_sessions(db_path: Optional[str] = None) -> None:
+    """Remove sessions left open by a previous unclean shutdown."""
+    conn = _connect(db_path)
+    try:
+        conn.execute("DELETE FROM sessions WHERE ended_at IS NULL")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def start_session(
+    app_name: str,
+    window_title: str,
+    started_at: Optional[float] = None,
+    date: Optional[str] = None,
+    db_path: Optional[str] = None,
+) -> int:
+    started_at = started_at if started_at is not None else time.time()
+    date = date or _date_from_ts(started_at)
+    conn = _connect(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO sessions (app_name, window_title, started_at, duration_seconds, date)"
+            " VALUES (?, ?, ?, 0, ?)",
+            (app_name, window_title, started_at, date),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+    finally:
+        conn.close()
+
+
+def end_session(
+    session_id: int,
+    ended_at: Optional[float] = None,
+    db_path: Optional[str] = None,
+) -> Optional[dict]:
+    ended_at = ended_at if ended_at is not None else time.time()
+    conn = _connect(db_path)
+    try:
+        row = conn.execute(
+            "SELECT started_at FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        started_at = row[0]
+        duration = max(0.0, ended_at - started_at)
+        conn.execute(
+            "UPDATE sessions SET ended_at = ?, duration_seconds = ? WHERE id = ?",
+            (ended_at, duration, session_id),
+        )
+        conn.commit()
+        return {
+            "id": session_id,
+            "started_at": started_at,
+            "ended_at": ended_at,
+            "duration_seconds": duration,
+        }
+    finally:
+        conn.close()
+
+
+def delete_session(session_id: int, db_path: Optional[str] = None) -> None:
+    conn = _connect(db_path)
+    try:
+        conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_sessions(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    db_path: Optional[str] = None,
+) -> List[dict]:
+    conn = _connect(db_path)
+    try:
+        query = (
+            "SELECT id, app_name, window_title, started_at, ended_at,"
+            " duration_seconds, date FROM sessions"
+        )
+        conds: List[str] = []
+        params: List[Any] = []
+        if start_date:
+            conds.append("date >= ?")
+            params.append(start_date)
+        if end_date:
+            conds.append("date <= ?")
+            params.append(end_date)
+        if conds:
+            query += " WHERE " + " AND ".join(conds)
+        query += " ORDER BY started_at ASC"
+        rows = conn.execute(query, params).fetchall()
+        return [
+            {
+                "id": r[0],
+                "app_name": r[1],
+                "window_title": r[2],
+                "started_at": r[3],
+                "ended_at": r[4],
+                "duration_seconds": r[5],
+                "date": r[6],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
