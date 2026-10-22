@@ -1,12 +1,15 @@
 """SQLite persistence for activity sessions."""
 from __future__ import annotations
 
+import logging
 import sqlite3
 import time
 from datetime import datetime
 from typing import Any, List, Optional
 
 from . import config
+
+log = logging.getLogger(__name__)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -39,6 +42,7 @@ def init_db(db_path: Optional[str] = None) -> None:
     try:
         conn.executescript(_SCHEMA)
         conn.commit()
+        log.debug("database initialized at %s", db_path or config.db_path())
     finally:
         conn.close()
 
@@ -47,8 +51,10 @@ def cleanup_open_sessions(db_path: Optional[str] = None) -> None:
     """Remove sessions left open by a previous unclean shutdown."""
     conn = _connect(db_path)
     try:
-        conn.execute("DELETE FROM sessions WHERE ended_at IS NULL")
+        cur = conn.execute("DELETE FROM sessions WHERE ended_at IS NULL")
         conn.commit()
+        if cur.rowcount:
+            log.warning("removed %d open session(s) left by a previous run", cur.rowcount)
     finally:
         conn.close()
 

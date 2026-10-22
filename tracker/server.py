@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import autostart, config, report, state
+
+log = logging.getLogger(__name__)
 
 _CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -37,6 +40,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        log.debug("GET %s", self.path)
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
@@ -47,6 +51,7 @@ class Handler(BaseHTTPRequestHandler):
             self._serve_static(path)
 
     def do_POST(self):
+        log.debug("POST %s", self.path)
         parsed = urlparse(self.path)
         path = parsed.path
         if path == "/api/settings":
@@ -63,10 +68,12 @@ class Handler(BaseHTTPRequestHandler):
         enabled = bool(data.get("autostart", False))
         if enabled:
             if not autostart.enable():
+                log.warning("autostart enable failed (not frozen)")
                 self._send_json({"error": "autostart unavailable (not packaged)"}, status=400)
                 return
         else:
             autostart.disable()
+        log.info("autostart set to %s", enabled)
         self._send_json({"autostart": autostart.is_enabled()})
 
     def _read_body(self) -> str:
@@ -153,4 +160,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(settings: dict) -> ThreadingHTTPServer:
+    log.info("dashboard server listening on %s:%s", settings["host"], settings["port"])
     return ThreadingHTTPServer((settings["host"], settings["port"]), Handler)
