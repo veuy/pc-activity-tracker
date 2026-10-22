@@ -5,10 +5,13 @@ is the single source of truth for the "Start with Windows" toggle.
 """
 from __future__ import annotations
 
+import logging
 import sys
 from typing import Optional
 
 import winreg
+
+log = logging.getLogger(__name__)
 
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _VALUE_NAME = "PC Activity Tracker"
@@ -47,12 +50,14 @@ def enable() -> bool:
     """Register the current executable to start at login. Returns success."""
     path = _exe_path()
     if path is None:
+        log.warning("autostart.enable() ignored: not running as a packaged exe")
         return False
     key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, _RUN_KEY)
     try:
         winreg.SetValueEx(key, _VALUE_NAME, 0, winreg.REG_SZ, _quoted(path))
     finally:
         winreg.CloseKey(key)
+    log.info("autostart enabled at %s", path)
     return True
 
 
@@ -62,6 +67,7 @@ def disable() -> None:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
             try:
                 winreg.DeleteValue(key, _VALUE_NAME)
+                log.info("autostart disabled")
             except OSError:
                 pass
     except OSError:
@@ -79,3 +85,4 @@ def repair() -> None:
     except OSError:
         return  # no existing entry; nothing to repair
     enable()
+    log.info("autostart entry repaired to %s", path)

@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import threading
 from datetime import date, timedelta
 
-from . import autostart, config, icon, report, server, state, storage, watcher
+from . import autostart, config, icon, logging_setup, report, server, state, storage, watcher
+
+log = logging.getLogger(__name__)
 
 
 def _format_seconds(secs: float) -> str:
@@ -24,6 +27,7 @@ def _dashboard_url(settings: dict) -> str:
 
 
 def _shutdown(w: watcher.Watcher, httpd, tray_icon=None) -> None:
+    log.info("shutting down")
     w.stop()
     w.join(timeout=3)
     if tray_icon is not None:
@@ -38,6 +42,7 @@ def _shutdown(w: watcher.Watcher, httpd, tray_icon=None) -> None:
 def _run_full(settings: dict, use_tray: bool) -> None:
     from . import window as window_mod
 
+    log.info("starting full app (tray=%s)", use_tray)
     autostart.repair()
 
     app_state = state.state
@@ -131,17 +136,23 @@ def main(argv=None) -> None:
     parser.add_argument("--serve-only", action="store_true", help="run only the dashboard server")
     args = parser.parse_args(argv)
 
+    logging_setup.setup_logging()
+    log.info("starting (argv=%r)", argv)
+
     settings = config.load_settings()
     storage.init_db()
     storage.cleanup_open_sessions()
 
     if args.report:
+        log.info("running --report %s", args.report)
         _print_report(args.report)
         return
     if args.export:
+        log.info("running --export %s", args.export)
         _print_export(args.export)
         return
     if args.serve_only:
+        log.info("running --serve-only")
         httpd = server.make_server(settings)
         print(f"Dashboard: {_dashboard_url(settings)}")
         try:
