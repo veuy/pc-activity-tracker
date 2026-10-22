@@ -15,17 +15,32 @@ def test_session_lifecycle(tmp_path):
     assert sessions[0]["date"] != ""
 
 
-def test_delete_and_cleanup(tmp_path):
+def test_delete_and_recover(tmp_path):
     db = str(tmp_path / "test.db")
     storage.init_db(db)
     sid = storage.start_session("A.exe", "", started_at=1000.0, db_path=db)
     storage.delete_session(sid, db_path=db)
     assert storage.get_sessions(db_path=db) == []
 
-    # An open (un-ended) session should be removed by cleanup.
+    # An open (un-ended) session should be recovered, not deleted.
     storage.start_session("B.exe", "", started_at=2000.0, db_path=db)
-    storage.cleanup_open_sessions(db)
-    assert storage.get_sessions(db_path=db) == []
+    storage.recover_open_sessions(db)
+    sessions = storage.get_sessions(db_path=db)
+    assert len(sessions) == 1
+    assert sessions[0]["app_name"] == "B.exe"
+    assert sessions[0]["ended_at"] is not None
+
+
+def test_recover_uses_heartbeat(tmp_path):
+    db = str(tmp_path / "test.db")
+    storage.init_db(db)
+    sid = storage.start_session("Code.exe", "", started_at=1000.0, db_path=db)
+    storage.heartbeat(sid, 1300.0, db_path=db)
+    storage.recover_open_sessions(db)
+    sessions = storage.get_sessions(db_path=db)
+    assert len(sessions) == 1
+    assert sessions[0]["ended_at"] == 1300.0
+    assert sessions[0]["duration_seconds"] == 300.0
 
 
 def test_date_filter(tmp_path):
