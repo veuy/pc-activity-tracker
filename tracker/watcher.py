@@ -19,6 +19,8 @@ class Watcher(threading.Thread):
         self._pause = threading.Event()
         self._current_session_id = None
         self._current_app = None
+        self._heartbeat_interval = settings.get("heartbeat_interval_seconds", 30)
+        self._last_heartbeat = 0.0
         ignore = {a.strip().lower() for a in (settings.get("ignore_apps") or []) if a.strip()}
         ignore |= {a.lower() for a in config.SYSTEM_APPS}
         self._ignore = ignore
@@ -54,6 +56,7 @@ class Watcher(threading.Thread):
         while not self._stop.is_set():
             try:
                 self._tick()
+                self._maybe_heartbeat(time.time())
             except Exception:
                 # Never let a transient Win32/DB error kill the loop.
                 log.exception("watcher tick failed")
@@ -92,6 +95,7 @@ class Watcher(threading.Thread):
             self._close_session(now)
             self._current_session_id = storage.start_session(app, title, started_at=now)
             self._current_app = app
+            self._last_heartbeat = now
             log.info("session started: %s", app)
 
     def _is_ignored(self, app: str) -> bool:
@@ -113,3 +117,10 @@ class Watcher(threading.Thread):
             log.info("session %s ended (%.1fs)", self._current_session_id, result["duration_seconds"])
         self._current_session_id = None
         self._current_app = None
+
+    def _maybe_heartbeat(self, now: float) -> None:
+        if self._current_session_id is None:
+            return
+        if now - self._last_heartbeat >= self._heartbeat_interval:
+            storage.heartbeat(self._current_session_id, now)
+            self._last_heartbeat = now

@@ -6,7 +6,7 @@ import logging
 import threading
 from datetime import date, timedelta
 
-from . import autostart, config, icon, logging_setup, report, server, state, storage, watcher
+from . import autostart, config, icon, logging_setup, report, server, single_instance, state, storage, watcher
 
 log = logging.getLogger(__name__)
 
@@ -139,9 +139,21 @@ def main(argv=None) -> None:
     logging_setup.setup_logging()
     log.info("starting (argv=%r)", argv)
 
+    # --report/--export are short-lived and may run alongside the live app;
+    # every other mode must be a single instance.
+    long_running = not (args.report or args.export)
+    acquired = single_instance.acquire()
+    if long_running and not acquired:
+        print("PC Activity Tracker is already running.")
+        log.warning("another instance is already running; exiting")
+        return
+
     settings = config.load_settings()
     storage.init_db()
-    storage.cleanup_open_sessions()
+    if acquired:
+        storage.recover_open_sessions()
+    else:
+        log.info("app is running; skipping open-session recovery")
 
     if args.report:
         log.info("running --report %s", args.report)

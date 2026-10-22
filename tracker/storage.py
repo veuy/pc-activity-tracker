@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     started_at REAL NOT NULL,
     ended_at REAL,
     duration_seconds REAL NOT NULL DEFAULT 0,
+    last_heartbeat REAL,
     date TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(date);
@@ -41,20 +42,37 @@ def init_db(db_path: Optional[str] = None) -> None:
     conn = _connect(db_path)
     try:
         conn.executescript(_SCHEMA)
+        _migrate(conn)
         conn.commit()
         log.debug("database initialized at %s", db_path or config.db_path())
     finally:
         conn.close()
 
 
-def cleanup_open_sessions(db_path: Optional[str] = None) -> None:
-    """Remove sessions left open by a previous unclean shutdown."""
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns that may be missing from an older database."""
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
+    if "last_heartbeat" not in cols:
+        conn.execute("ALTER TABLE sessions ADD COLUMN last_heartbeat REAL")
+
+
+def recover_open_sessions(db_path: Optional[str] = None) -> None:
+    """Close sessions left open by a crash, keeping time up to the last heartbeat."""
     conn = _connect(db_path)
     try:
-        cur = conn.execute("DELETE FROM sessions WHERE ended_at IS NULL")
+        rows = conn.execute(
+            "SELECT id, started_at, last_heartbeat FROM sessions WHERE ended_at IS NULL"
+        ).fetchall()
+        for sid, started_at, last_hb in rows:
+            close_ts = last_hb if last_hb is not None else started_at
+            conn.execute(
+                "UPDATE sessions SET ended_at = ?, duration_seconds = ?, last_heartbeat = NULL"
+                " WHERE id = ?",
+                (close_ts, max(0.0, close_ts - started_at), sid),
+            )
         conn.commit()
-        if cur.rowcount:
-            log.warning("removed %d open session(s) left by a previous run", cur.rowcount)
+        if rows:
+            log.warning("recovered %d open session(s) from a previous run", len(rows))
     finally:
         conn.close()
 
@@ -71,9 +89,9 @@ def start_session(
     conn = _connect(db_path)
     try:
         cur = conn.execute(
-            "INSERT INTO sessions (app_name, window_title, started_at, duration_seconds, date)"
-            " VALUES (?, ?, ?, 0, ?)",
-            (app_name, window_title, started_at, date),
+            "INSERT INTO sessions (app_name, window_title, started_at, duration_seconds, last_heartbeat, date)"
+            " VALUES (?, ?, ?, 0, ?, ?)",
+            (app_name, window_title, started_at, started_at, date),
         )
         conn.commit()
         return int(cur.lastrowid)
@@ -97,7 +115,7 @@ def end_session(
         started_at = row[0]
         duration = max(0.0, ended_at - started_at)
         conn.execute(
-            "UPDATE sessions SET ended_at = ?, duration_seconds = ? WHERE id = ?",
+            "UPDATE sessions SET ended_at = ?, duration_seconds = ?, last_heartbeat = NULL WHERE id = ?",
             (ended_at, duration, session_id),
         )
         conn.commit()
@@ -107,6 +125,19 @@ def end_session(
             "ended_at": ended_at,
             "duration_seconds": duration,
         }
+    finally:
+        conn.close()
+
+
+def heartbeat(session_id: int, ts: float, db_path: Optional[str] = None) -> None:
+    """Update the last-heartbeat timestamp of an open session."""
+    conn = _connect(db_path)
+    try:
+        conn.execute(
+            "UPDATE sessions SET last_heartbeat = ? WHERE id = ? AND ended_at IS NULL",
+            (ts, session_id),
+        )
+        conn.commit()
     finally:
         conn.close()
 
