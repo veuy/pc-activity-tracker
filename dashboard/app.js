@@ -7,6 +7,14 @@ let cachedDays = [];
 
 const $ = (sel) => document.querySelector(sel);
 
+// The per-launch token passed in the dashboard URL; required on every API call.
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+
+function withToken(url) {
+  if (!TOKEN) return url;
+  return url + (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN);
+}
+
 function fmt(secs) {
   secs = Math.round(secs || 0);
   const h = Math.floor(secs / 3600);
@@ -23,7 +31,7 @@ function escapeHtml(s) {
 }
 
 async function fetchJSON(url) {
-  const res = await fetch(url);
+  const res = await fetch(withToken(url));
   return res.json();
 }
 
@@ -78,8 +86,8 @@ async function load() {
     renderApps(cachedApps);
     renderDays(days.days);
     renderStatus(status);
-    $("#exportCsv").href = `/api/export?format=csv&range=${q}`;
-    $("#exportJson").href = `/api/export?format=json&range=${q}`;
+    $("#exportCsv").href = withToken(`/api/export?format=csv&range=${q}`);
+    $("#exportJson").href = withToken(`/api/export?format=json&range=${q}`);
   } catch (err) {
     renderStatus({ tracking: false, paused: false });
   }
@@ -290,7 +298,7 @@ $("#search").addEventListener("input", () => renderApps(cachedApps));
 window.addEventListener("resize", () => renderChart(cachedTimeline.labels, cachedTimeline.seconds));
 
 $("#autostartToggle").addEventListener("change", async (e) => {
-  const res = await fetch("/api/settings", {
+  const res = await fetch(withToken("/api/settings"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ autostart: e.target.checked }),

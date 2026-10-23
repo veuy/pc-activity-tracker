@@ -1,4 +1,5 @@
 import json
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -69,6 +70,50 @@ def test_settings_api():
             assert False, "expected 400 when not frozen"
         except urllib.error.HTTPError as e:
             assert e.code == 400
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_api_auth():
+    httpd = server.make_server({"host": "127.0.0.1", "port": 0}, token="s3cret")
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = httpd.server_address[1]
+    base = f"http://127.0.0.1:{port}"
+    try:
+        # Missing token -> 403
+        try:
+            urllib.request.urlopen(f"{base}/api/status")
+            assert False, "expected 403 without token"
+        except urllib.error.HTTPError as e:
+            assert e.code == 403
+
+        # Wrong host (DNS rebinding) -> 403 even with the right token
+        with socket.create_connection(("127.0.0.1", port)) as s:
+            s.sendall(
+                f"GET /api/status?token=s3cret HTTP/1.1\r\n"
+                f"Host: evil.example.com\r\nConnection: close\r\n\r\n".encode()
+            )
+            status_line = s.recv(4096).split(b"\r\n", 1)[0]
+        assert b"403" in status_line
+
+        # Cross-site Origin on POST -> 403
+        req = urllib.request.Request(
+            f"{base}/api/settings?token=s3cret",
+            data=json.dumps({"autostart": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": "http://evil.example.com"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(req)
+            assert False, "expected 403 for cross-site origin"
+        except urllib.error.HTTPError as e:
+            assert e.code == 403
+
+        # Correct token -> 200
+        with urllib.request.urlopen(f"{base}/api/status?token=s3cret") as r:
+            assert "tracking" in json.loads(r.read())
     finally:
         httpd.shutdown()
         httpd.server_close()

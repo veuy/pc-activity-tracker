@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import secrets
 import threading
 from datetime import date, timedelta
 
@@ -22,8 +23,11 @@ def _format_seconds(secs: float) -> str:
     return f"{s}s"
 
 
-def _dashboard_url(settings: dict) -> str:
-    return f"http://{settings['host']}:{settings['port']}/"
+def _dashboard_url(settings: dict, token: str | None = None) -> str:
+    url = f"http://{settings['host']}:{settings['port']}/"
+    if token:
+        url += f"?token={token}"
+    return url
 
 
 def _shutdown(w: watcher.Watcher, httpd, tray_icon=None) -> None:
@@ -45,14 +49,16 @@ def _run_full(settings: dict, use_tray: bool) -> None:
     log.info("starting full app (tray=%s)", use_tray)
     autostart.repair()
 
+    token = secrets.token_urlsafe(24)
+
     app_state = state.state
     w = watcher.Watcher(settings, app_state)
     w.start()
 
-    httpd = server.make_server(settings)
+    httpd = server.make_server(settings, token)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
-    dashboard = window_mod.DashboardWindow(_dashboard_url(settings), close_to_tray=use_tray)
+    dashboard = window_mod.DashboardWindow(_dashboard_url(settings, token), close_to_tray=use_tray)
     dashboard.create(hidden=not settings.get("launch_dashboard_on_start", True))
 
     tray_icon = None
@@ -165,8 +171,9 @@ def main(argv=None) -> None:
         return
     if args.serve_only:
         log.info("running --serve-only")
-        httpd = server.make_server(settings)
-        print(f"Dashboard: {_dashboard_url(settings)}")
+        token = secrets.token_urlsafe(24)
+        httpd = server.make_server(settings, token)
+        print(f"Dashboard: {_dashboard_url(settings, token)}")
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
