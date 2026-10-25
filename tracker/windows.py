@@ -1,9 +1,12 @@
-"""Win32 helpers for foreground-window info and idle detection."""
+"""Win32 helpers for foreground-window info, idle detection, and audio activity."""
 from __future__ import annotations
 
+import logging
 from typing import Optional, Tuple
 
 import psutil
+
+log = logging.getLogger(__name__)
 
 try:
     import win32api
@@ -47,3 +50,44 @@ def _process_name_for_window(hwnd: int) -> str:
         return psutil.Process(pid).name() or "Unknown"
     except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
         return "Unknown"
+
+
+_audio_com_initialized = False
+
+
+def get_active_audio_apps() -> set:
+    """Return the lowercased process names currently producing audio."""
+    global _audio_com_initialized
+    apps: set = set()
+    try:
+        import comtypes
+        from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+    except ImportError:
+        return apps
+
+    if not _audio_com_initialized:
+        try:
+            comtypes.CoInitialize()
+            _audio_com_initialized = True
+        except Exception:
+            pass
+
+    try:
+        sessions = AudioUtilities.GetAllSessions()
+    except Exception:
+        log.exception("failed to enumerate audio sessions")
+        return apps
+
+    for session in sessions:
+        try:
+            proc = session.Process
+            if proc is None:
+                continue
+            meter = session._ctl.QueryInterface(IAudioMeterInformation)
+            if meter.GetPeakValue() > 0.001:
+                name = proc.name()
+                if name:
+                    apps.add(name.lower())
+        except Exception:
+            continue
+    return apps

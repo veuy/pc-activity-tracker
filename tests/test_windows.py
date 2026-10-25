@@ -20,3 +20,8 @@ def test_foreground_info():
         app, title = info
         assert isinstance(app, str)
         assert isinstance(title, str)
+
+
+@pytest.mark.skipif(not HAS_PYWIN32, reason="pywin32 not available")
+def test_active_audio_apps():
+    assert isinstance(windows.get_active_audio_apps(), set)

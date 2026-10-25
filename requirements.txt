@@ -2,6 +2,7 @@ pywin32>=306
 psutil>=5.9
 pystray>=0.19
 Pillow>=10.0
+pycaw>=20240210
 pywebview>=5.0
 pytest>=8.0
 
