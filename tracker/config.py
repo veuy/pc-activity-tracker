@@ -13,6 +13,7 @@ DEFAULTS = {
     "idle_threshold_seconds": 300,
     "min_session_seconds": 5,
     "heartbeat_interval_seconds": 30,
+    "count_audio_as_active": True,
     "host": "127.0.0.1",
     "port": 8765,
     "accent_color": "#a4133c",

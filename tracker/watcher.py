@@ -17,8 +17,8 @@ class Watcher(threading.Thread):
         self.state = app_state
         self._stop = threading.Event()
         self._pause = threading.Event()
-        self._current_session_id = None
-        self._current_app = None
+        self._sessions = {}  # key -> {"id": int, "app": str}
+        self._foreground_app = None
         self._heartbeat_interval = settings.get("heartbeat_interval_seconds", 30)
         self._last_heartbeat = 0.0
         ignore = {a.strip().lower() for a in (settings.get("ignore_apps") or []) if a.strip()}
@@ -61,7 +61,7 @@ class Watcher(threading.Thread):
                 # Never let a transient Win32/DB error kill the loop.
                 log.exception("watcher tick failed")
             self._stop.wait(interval)
-        self._close_session(time.time())
+        self._close_all(time.time())
         self.state.tracking = False
         self.state.paused = False
         log.info("watcher stopped")
@@ -69,58 +69,87 @@ class Watcher(threading.Thread):
     def _tick(self) -> None:
         if self._pause.is_set():
             self.state.paused = True
-            self._close_session(time.time())
+            self._close_all(time.time())
             return
         self.state.paused = False
 
+        now = time.time()
         idle = windows.get_idle_seconds()
         info = windows.get_foreground_window_info()
-        now = time.time()
 
-        if idle >= self.settings.get("idle_threshold_seconds", 300):
-            # The user went idle `idle` seconds ago; end the session then.
-            self._close_session(now - idle)
-            return
+        audio_apps: set = set()
+        if self.settings.get("count_audio_as_active", True):
+            audio_apps = windows.get_active_audio_apps()
 
-        if info is None:
-            self._close_session(now)
-            return
+        foreground_app = info[0] if info is not None else None
+        foreground_title = info[1] if info is not None else ""
 
-        app, title = info
-        if self._is_ignored(app):
-            self._close_session(now)
-            return
+        idle_threshold = self.settings.get("idle_threshold_seconds", 300)
 
-        if app != self._current_app:
-            self._close_session(now)
-            self._current_session_id = storage.start_session(app, title, started_at=now)
-            self._current_app = app
-            self._last_heartbeat = now
-            log.info("session started: %s", app)
+        if foreground_app is None or self._is_ignored(foreground_app):
+            self._close_foreground(now)
+        elif foreground_app != self._foreground_app:
+            self._close_foreground(now)
+            self._start_session("fg", foreground_app, foreground_title, now)
+            self._foreground_app = foreground_app
+        elif idle >= idle_threshold and foreground_app not in audio_apps:
+            # Idle with no self-audio: retroactively end at the last input time.
+            self._close_foreground(now - idle)
+
+        self._sync_audio(audio_apps, now)
 
     def _is_ignored(self, app: str) -> bool:
         return (app or "").strip().lower() in self._ignore
 
-    def _close_session(self, ended_at: float) -> None:
-        if self._current_session_id is None:
+    def _sync_audio(self, audio_apps: set, now: float) -> None:
+        # Close audio sessions whose app stopped playing or became foreground.
+        for key in list(self._sessions):
+            if key.startswith("audio:"):
+                app = key[len("audio:"):]
+                if app not in audio_apps or app == self._foreground_app:
+                    self._close_session(key, now)
+        # Open a session for each background app that is playing audio.
+        for app in audio_apps:
+            if self._is_ignored(app) or app == self._foreground_app:
+                continue
+            key = f"audio:{app}"
+            if key not in self._sessions:
+                self._start_session(key, app, "", now)
+
+    def _start_session(self, key: str, app: str, title: str, started_at: float) -> None:
+        sid = storage.start_session(app, title, started_at=started_at)
+        self._sessions[key] = {"id": sid, "app": app}
+        log.info("session started: %s", app)
+
+    def _close_session(self, key: str, ended_at: float) -> None:
+        entry = self._sessions.pop(key, None)
+        if entry is None:
             return
-        result = storage.end_session(self._current_session_id, ended_at=ended_at)
+        result = storage.end_session(entry["id"], ended_at=ended_at)
         min_secs = self.settings.get("min_session_seconds", 5)
         if result and result["duration_seconds"] < min_secs:
-            storage.delete_session(self._current_session_id)
+            storage.delete_session(entry["id"])
             log.debug(
                 "session %s dropped (too short: %.1fs)",
-                self._current_session_id,
+                entry["id"],
                 result["duration_seconds"],
             )
         elif result:
-            log.info("session %s ended (%.1fs)", self._current_session_id, result["duration_seconds"])
-        self._current_session_id = None
-        self._current_app = None
+            log.info("session %s ended (%.1fs)", entry["id"], result["duration_seconds"])
+
+    def _close_foreground(self, ended_at: float) -> None:
+        self._close_session("fg", ended_at)
+        self._foreground_app = None
+
+    def _close_all(self, ended_at: float) -> None:
+        for key in list(self._sessions):
+            self._close_session(key, ended_at)
+        self._foreground_app = None
 
     def _maybe_heartbeat(self, now: float) -> None:
-        if self._current_session_id is None:
+        if not self._sessions:
             return
         if now - self._last_heartbeat >= self._heartbeat_interval:
-            storage.heartbeat(self._current_session_id, now)
+            for entry in self._sessions.values():
+                storage.heartbeat(entry["id"], now)
             self._last_heartbeat = now
