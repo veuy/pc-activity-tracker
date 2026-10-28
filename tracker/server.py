@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -33,6 +33,14 @@ _CONTENT_TYPES = {
 }
 
 
+def _valid_date(value: str) -> bool:
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
 def _range_bounds(rng: str, query: dict):
     today = date.today()
     if rng == "7d":
@@ -42,6 +50,9 @@ def _range_bounds(rng: str, query: dict):
     if rng == "custom":
         start = (query.get("start") or [None])[0]
         end = (query.get("end") or [None])[0]
+        for value in (start, end):
+            if value is not None and not _valid_date(value):
+                raise ValueError(f"invalid date: {value!r}")
         return start, end
     return today.isoformat(), today.isoformat()
 
@@ -129,7 +140,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle_api(self, path: str, query: dict) -> None:
         rng = (query.get("range") or ["today"])[0]
-        start, end = _range_bounds(rng, query)
+        try:
+            start, end = _range_bounds(rng, query)
+        except ValueError:
+            self._send_json({"error": "invalid date range"}, status=400)
+            return
 
         if path == "/api/summary":
             self._send_json(report.summary(start, end))

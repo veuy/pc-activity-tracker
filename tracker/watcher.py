@@ -11,11 +11,19 @@ log = logging.getLogger(__name__)
 
 
 class Watcher(threading.Thread):
-    def __init__(self, settings: dict, app_state: state.AppState):
+    def __init__(
+        self,
+        settings: dict,
+        app_state: state.AppState,
+        platform=None,
+        clock=None,
+    ):
         super().__init__(daemon=True)
         self.settings = settings
         self.state = app_state
-        self._stop = threading.Event()
+        self._platform = platform if platform is not None else windows.WindowsPlatform()
+        self._clock = clock if clock is not None else time.time
+        self._stop_event = threading.Event()
         self._pause = threading.Event()
         self._sessions = {}  # key -> {"id": int, "app": str}
         self._foreground_app = None
@@ -46,22 +54,22 @@ class Watcher(threading.Thread):
         return self._pause.is_set()
 
     def stop(self) -> None:
-        self._stop.set()
+        self._stop_event.set()
 
     def run(self) -> None:
         self.state.tracking = True
-        self.state.started_at = time.time()
+        self.state.started_at = self._clock()
         interval = self.settings.get("poll_interval_seconds", 1.0)
         log.info("watcher started (interval=%.1fs)", interval)
-        while not self._stop.is_set():
+        while not self._stop_event.is_set():
             try:
                 self._tick()
-                self._maybe_heartbeat(time.time())
+                self._maybe_heartbeat(self._clock())
             except Exception:
                 # Never let a transient Win32/DB error kill the loop.
                 log.exception("watcher tick failed")
-            self._stop.wait(interval)
-        self._close_all(time.time())
+            self._stop_event.wait(interval)
+        self._close_all(self._clock())
         self.state.tracking = False
         self.state.paused = False
         log.info("watcher stopped")
@@ -73,13 +81,13 @@ class Watcher(threading.Thread):
             return
         self.state.paused = False
 
-        now = time.time()
-        idle = windows.get_idle_seconds()
-        info = windows.get_foreground_window_info()
+        now = self._clock()
+        idle = self._platform.get_idle_seconds()
+        info = self._platform.get_foreground_window_info()
 
         audio_apps: set = set()
         if self.settings.get("count_audio_as_active", True):
-            audio_apps = windows.get_active_audio_apps()
+            audio_apps = self._platform.get_active_audio_apps()
 
         foreground_app = info[0] if info is not None else None
         foreground_title = info[1] if info is not None else ""
