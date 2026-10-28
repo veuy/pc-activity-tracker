@@ -16,8 +16,6 @@ DEFAULTS = {
     "count_audio_as_active": True,
     "host": "127.0.0.1",
     "port": 8765,
-    "accent_color": "#a4133c",
-    "theme": "dark",
     "launch_dashboard_on_start": True,
     "ignore_apps": [],
 }
@@ -57,12 +55,6 @@ def load_settings() -> dict:
         except (OSError, json.JSONDecodeError):
             pass
     return settings
-
-
-def save_settings(settings: dict) -> None:
-    settings_path().write_text(
-        json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
 
 
 def dashboard_dir() -> Path:

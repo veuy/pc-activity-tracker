@@ -9,8 +9,6 @@ import logging
 import sys
 from typing import Optional
 
-import winreg
-
 log = logging.getLogger(__name__)
 
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -35,6 +33,8 @@ def _quoted(value: str) -> str:
 
 def is_enabled() -> bool:
     """True if the Run key exists and points at the current executable."""
+    import winreg
+
     path = _exe_path()
     if path is None:
         return False
@@ -48,6 +48,8 @@ def is_enabled() -> bool:
 
 def enable() -> bool:
     """Register the current executable to start at login. Returns success."""
+    import winreg
+
     path = _exe_path()
     if path is None:
         log.warning("autostart.enable() ignored: not running as a packaged exe")
@@ -63,6 +65,8 @@ def enable() -> bool:
 
 def disable() -> None:
     """Remove the auto-start registration, if any."""
+    import winreg
+
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
             try:
@@ -76,6 +80,8 @@ def disable() -> None:
 
 def repair() -> None:
     """Update a stale auto-start entry (e.g. exe was moved) to the current path."""
+    import winreg
+
     path = _exe_path()
     if path is None:
         return

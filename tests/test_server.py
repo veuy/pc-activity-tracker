@@ -117,3 +117,22 @@ def test_api_auth():
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_invalid_date_returns_400():
+    httpd = server.make_server({"host": "127.0.0.1", "port": 0})
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = httpd.server_address[1]
+    base = f"http://127.0.0.1:{port}"
+    try:
+        try:
+            urllib.request.urlopen(
+                f"{base}/api/summary?range=custom&start=not-a-date&end=2026-10-20"
+            )
+            assert False, "expected 400 for invalid date"
+        except urllib.error.HTTPError as e:
+            assert e.code == 400
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

@@ -91,3 +91,16 @@ def get_active_audio_apps() -> set:
         except Exception:
             continue
     return apps
+
+
+class WindowsPlatform:
+    """Thin interface over the Win32 probes, injectable for unit tests."""
+
+    def get_idle_seconds(self) -> float:
+        return get_idle_seconds()
+
+    def get_foreground_window_info(self):
+        return get_foreground_window_info()
+
+    def get_active_audio_apps(self) -> set:
+        return get_active_audio_apps()

@@ -32,6 +32,7 @@ function escapeHtml(s) {
 
 async function fetchJSON(url) {
   const res = await fetch(withToken(url));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
