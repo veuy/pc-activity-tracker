@@ -130,12 +130,13 @@ def end_session(
 
 
 def heartbeat(session_id: int, ts: float, db_path: Optional[str] = None) -> None:
-    """Update the last-heartbeat timestamp of an open session."""
+    """Update the live duration and last-heartbeat timestamp of an open session."""
     conn = _connect(db_path)
     try:
         conn.execute(
-            "UPDATE sessions SET last_heartbeat = ? WHERE id = ? AND ended_at IS NULL",
-            (ts, session_id),
+            "UPDATE sessions SET last_heartbeat = ?, duration_seconds = ? - started_at"
+            " WHERE id = ? AND ended_at IS NULL",
+            (ts, ts, session_id),
         )
         conn.commit()
     finally:
