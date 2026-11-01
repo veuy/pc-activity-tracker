@@ -53,16 +53,20 @@ def _process_name_for_window(hwnd: int) -> str:
 
 
 _audio_com_initialized = False
+_audio_import_warned = False
 
 
 def get_active_audio_apps() -> set:
     """Return the lowercased process names currently producing audio."""
-    global _audio_com_initialized
+    global _audio_com_initialized, _audio_import_warned
     apps: set = set()
     try:
         import comtypes
         from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
     except ImportError:
+        if not _audio_import_warned:
+            _audio_import_warned = True
+            log.warning("audio tracking unavailable: pycaw/comtypes not installed")
         return apps
 
     if not _audio_com_initialized:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -64,7 +65,8 @@ class Handler(BaseHTTPRequestHandler):
     def _authorized(self, query: dict) -> bool:
         """Require the per-launch token and a loopback Host header."""
         token = getattr(self.server, "token", None)
-        if token is not None and (query.get("token") or [None])[0] != token:
+        provided = (query.get("token") or [None])[0]
+        if token is not None and (provided is None or not secrets.compare_digest(provided, token)):
             log.warning("rejected request with missing/invalid token")
             return False
         hostname = _hostname_from(self.headers.get("Host", ""))

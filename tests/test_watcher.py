@@ -140,3 +140,39 @@ def test_min_session_dropped(tmp_path, monkeypatch):
 
     apps = {r["app_name"] for r in storage.get_sessions()}
     assert "code.exe" not in apps
+
+
+def test_idle_does_not_reopen_sessions(tmp_path, monkeypatch):
+    w, p, clock = _make_watcher(tmp_path, monkeypatch)
+
+    p.fg = ("code.exe", "editor")
+    w._tick()
+    assert "fg" in w._sessions
+
+    # Once idle, the session closes and must not reopen on later idle ticks.
+    p.idle = 400.0
+    clock.t = 500.0
+    w._tick()
+    assert w._sessions == {}
+
+    for _ in range(5):
+        clock.advance(1.0)
+        w._tick()
+
+    assert w._sessions == {}
+    assert len(storage.get_sessions()) == 1
+
+
+def test_mixed_case_foreground_with_audio_single_session(tmp_path, monkeypatch):
+    w, p, clock = _make_watcher(tmp_path, monkeypatch)
+
+    # psutil returns on-disk case; pycaw lowercases. They must be treated equal.
+    p.fg = ("Spotify.exe", "Spotify")
+    p.audio = {"spotify.exe"}
+    p.idle = 400.0  # away, but the app is playing its own audio
+
+    w._tick()
+    w._tick()
+
+    assert "fg" in w._sessions
+    assert "audio:spotify.exe" not in w._sessions

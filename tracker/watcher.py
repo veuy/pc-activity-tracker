@@ -77,7 +77,7 @@ class Watcher(threading.Thread):
     def _tick(self) -> None:
         if self._pause.is_set():
             self.state.paused = True
-            self._close_all(time.time())
+            self._close_all(self._clock())
             return
         self.state.paused = False
 
@@ -87,7 +87,7 @@ class Watcher(threading.Thread):
 
         audio_apps: set = set()
         if self.settings.get("count_audio_as_active", True):
-            audio_apps = self._platform.get_active_audio_apps()
+            audio_apps = {a.lower() for a in self._platform.get_active_audio_apps()}
 
         foreground_app = info[0] if info is not None else None
         foreground_title = info[1] if info is not None else ""
@@ -96,13 +96,14 @@ class Watcher(threading.Thread):
 
         if foreground_app is None or self._is_ignored(foreground_app):
             self._close_foreground(now)
+        elif idle >= idle_threshold and foreground_app.lower() not in audio_apps:
+            # Away with no self-audio: end at the last input time and do not
+            # reopen until input resumes.
+            self._close_foreground(now - idle)
         elif foreground_app != self._foreground_app:
             self._close_foreground(now)
             self._start_session("fg", foreground_app, foreground_title, now)
             self._foreground_app = foreground_app
-        elif idle >= idle_threshold and foreground_app not in audio_apps:
-            # Idle with no self-audio: retroactively end at the last input time.
-            self._close_foreground(now - idle)
 
         self._sync_audio(audio_apps, now)
 
@@ -110,15 +111,16 @@ class Watcher(threading.Thread):
         return (app or "").strip().lower() in self._ignore
 
     def _sync_audio(self, audio_apps: set, now: float) -> None:
+        foreground = (self._foreground_app or "").lower()
         # Close audio sessions whose app stopped playing or became foreground.
         for key in list(self._sessions):
             if key.startswith("audio:"):
                 app = key[len("audio:"):]
-                if app not in audio_apps or app == self._foreground_app:
+                if app not in audio_apps or app == foreground:
                     self._close_session(key, now)
         # Open a session for each background app that is playing audio.
         for app in audio_apps:
-            if self._is_ignored(app) or app == self._foreground_app:
+            if self._is_ignored(app) or app == foreground:
                 continue
             key = f"audio:{app}"
             if key not in self._sessions:

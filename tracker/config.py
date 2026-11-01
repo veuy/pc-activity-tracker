@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 APP_NAME = "PC Activity Tracker"
 
@@ -52,8 +55,8 @@ def load_settings() -> dict:
             user = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(user, dict):
                 settings.update(user)
-        except (OSError, json.JSONDecodeError):
-            pass
+        except (OSError, json.JSONDecodeError) as exc:
+            log.warning("ignoring unreadable settings.json (%s); using defaults", exc)
     return settings
 
 
