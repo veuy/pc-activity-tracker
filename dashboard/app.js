@@ -98,7 +98,7 @@ function renderEmptyState() {
   cachedApps = [];
   cachedTimeline = { labels: [], seconds: [] };
   cachedDays = [];
-  renderSummary({ total_seconds: 0, app_count: 0, top_app: null });
+  renderSummary({ total_seconds: 0, audio_seconds: 0, app_count: 0, top_app: null });
   renderChart([], []);
   renderApps([]);
   renderDays([]);
@@ -112,6 +112,7 @@ function updateDayPanelVisibility() {
 
 function renderSummary(s) {
   $("#total").textContent = fmt(s.total_seconds);
+  $("#audioTotal").textContent = fmt(s.audio_seconds || 0);
   $("#topApp").textContent = s.top_app || "—";
   $("#appCount").textContent = s.app_count;
 }

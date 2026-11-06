@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from tracker import storage
@@ -54,3 +56,33 @@ def test_date_filter(tmp_path):
     result = storage.get_sessions("2026-10-20", "2026-10-20", db)
     assert len(result) == 1
     assert result[0]["app_name"] == "B.exe"
+
+
+def test_kind_migration_backfills_audio(tmp_path):
+    db = str(tmp_path / "test.db")
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        """
+        CREATE TABLE sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            app_name TEXT NOT NULL,
+            window_title TEXT NOT NULL DEFAULT '',
+            started_at REAL NOT NULL,
+            ended_at REAL,
+            duration_seconds REAL NOT NULL DEFAULT 0,
+            last_heartbeat REAL,
+            date TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        "INSERT INTO sessions (app_name, window_title, started_at, duration_seconds, last_heartbeat, date)"
+        " VALUES ('spotify.exe', '', 1000.0, 0, 1000.0, '2026-10-20')"
+    )
+    conn.commit()
+    conn.close()
+
+    storage.init_db(db)
+    sessions = storage.get_sessions(db_path=db)
+    assert len(sessions) == 1
+    assert sessions[0]["kind"] == "audio"
