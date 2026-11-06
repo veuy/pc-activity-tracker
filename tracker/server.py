@@ -154,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
             bucket = "hour" if rng == "today" else "day"
             self._send_json(report.timeline(start, end, bucket=bucket))
         elif path == "/api/apps":
-            apps, _ = report.aggregate_by_app(start, end)
+            apps, _ = report.aggregate_by_app(start, end, kind="foreground")
             self._send_json({"apps": apps})
         elif path == "/api/status":
             self._send_json(

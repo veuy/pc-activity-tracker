@@ -15,14 +15,34 @@ def _fmt_dt(ts: float) -> str:
     return datetime.fromtimestamp(ts).isoformat(timespec="seconds")
 
 
+def _clip_session(started_at: float, duration: float, bucket: str):
+    """Yield ``(bucket_start_dt, seconds)`` clipped to hour/day boundaries."""
+    cur = started_at
+    end = started_at + duration
+    while cur < end:
+        dt = datetime.fromtimestamp(cur)
+        if bucket == "hour":
+            nxt = (dt + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+        else:
+            nxt = (dt + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        nxt_ts = datetime.timestamp(nxt)
+        seg_end = min(end, nxt_ts)
+        if cur < seg_end:
+            yield dt, seg_end - cur
+        cur = nxt_ts
+
+
 def aggregate_by_app(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
+    kind: Optional[str] = None,
     db_path: Optional[str] = None,
 ):
     sessions = storage.get_sessions(start_date, end_date, db_path)
     totals: dict = defaultdict(float)
     for s in sessions:
+        if kind is not None and s["kind"] != kind:
+            continue
         d = s["duration_seconds"] or 0
         if d > 0:
             totals[s["app_name"]] += d
@@ -44,12 +64,15 @@ def summary(
     end_date: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> dict:
-    apps, total = aggregate_by_app(start_date, end_date, db_path)
+    fg_apps, fg_total = aggregate_by_app(start_date, end_date, "foreground", db_path)
+    audio_apps, audio_total = aggregate_by_app(start_date, end_date, "audio", db_path)
     return {
-        "total_seconds": total,
-        "app_count": len(apps),
-        "top_app": apps[0]["app_name"] if apps else None,
-        "apps": apps,
+        "total_seconds": fg_total,
+        "audio_seconds": audio_total,
+        "app_count": len(fg_apps),
+        "top_app": fg_apps[0]["app_name"] if fg_apps else None,
+        "apps": fg_apps,
+        "audio_apps": audio_apps,
     }
 
 
@@ -62,12 +85,15 @@ def daily_breakdown(
     sessions = storage.get_sessions(start_date, end_date, db_path)
     days: dict = {}
     for s in sessions:
+        if s["kind"] != "foreground":
+            continue
         d = s["duration_seconds"] or 0
         if d <= 0:
             continue
-        day = days.setdefault(s["date"], {"total": 0.0, "apps": defaultdict(float)})
-        day["total"] += d
-        day["apps"][s["app_name"]] += d
+        for dt, secs in _clip_session(s["started_at"], d, "day"):
+            day = days.setdefault(dt.strftime("%Y-%m-%d"), {"total": 0.0, "apps": defaultdict(float)})
+            day["total"] += secs
+            day["apps"][s["app_name"]] += secs
 
     result = []
     for date_str in sorted(days):
@@ -97,17 +123,14 @@ def timeline(
     sessions = storage.get_sessions(start_date, end_date, db_path)
     buckets: dict = defaultdict(float)
     for s in sessions:
+        if s["kind"] != "foreground":
+            continue
         d = s["duration_seconds"] or 0
         if d <= 0:
             continue
-        if bucket == "hour":
-            dt = datetime.fromtimestamp(s["started_at"])
-            key = dt.strftime("%Y-%m-%d %H")
-        else:
-            # Day buckets use the stored date so they stay consistent with
-            # date filtering (a session is attributed to the day it started).
-            key = s["date"]
-        buckets[key] += d
+        for dt, secs in _clip_session(s["started_at"], d, bucket):
+            key = dt.strftime("%Y-%m-%d %H") if bucket == "hour" else dt.strftime("%Y-%m-%d")
+            buckets[key] += secs
 
     s_date = datetime.strptime(start_date, "%Y-%m-%d").date() if start_date else date.today()
     e_date = datetime.strptime(end_date, "%Y-%m-%d").date() if end_date else date.today()
@@ -139,7 +162,7 @@ def export_csv(
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(
-        ["date", "app_name", "window_title", "started_at", "ended_at", "duration_seconds"]
+        ["date", "app_name", "window_title", "kind", "started_at", "ended_at", "duration_seconds"]
     )
     for s in sessions:
         writer.writerow(
@@ -147,6 +170,7 @@ def export_csv(
                 s["date"],
                 s["app_name"],
                 s["window_title"],
+                s["kind"],
                 _fmt_dt(s["started_at"]),
                 _fmt_dt(s["ended_at"]) if s["ended_at"] else "",
                 s["duration_seconds"],
@@ -168,6 +192,7 @@ def export_json(
                 "date": s["date"],
                 "app_name": s["app_name"],
                 "window_title": s["window_title"],
+                "kind": s["kind"],
                 "started_at": _fmt_dt(s["started_at"]),
                 "ended_at": _fmt_dt(s["ended_at"]) if s["ended_at"] else None,
                 "duration_seconds": s["duration_seconds"],

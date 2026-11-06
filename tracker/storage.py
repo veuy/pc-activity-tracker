@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     app_name TEXT NOT NULL,
     window_title TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'foreground',
     started_at REAL NOT NULL,
     ended_at REAL,
     duration_seconds REAL NOT NULL DEFAULT 0,
@@ -54,6 +55,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
     cols = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
     if "last_heartbeat" not in cols:
         conn.execute("ALTER TABLE sessions ADD COLUMN last_heartbeat REAL")
+    if "kind" not in cols:
+        conn.execute("ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'foreground'")
+        # One-time backfill: audio sessions were written with an empty window title.
+        conn.execute("UPDATE sessions SET kind = 'audio' WHERE window_title = ''")
 
 
 def recover_open_sessions(db_path: Optional[str] = None) -> None:
@@ -82,16 +87,18 @@ def start_session(
     window_title: str,
     started_at: Optional[float] = None,
     date: Optional[str] = None,
+    kind: Optional[str] = None,
     db_path: Optional[str] = None,
 ) -> int:
     started_at = started_at if started_at is not None else time.time()
     date = date or _date_from_ts(started_at)
+    kind = kind or "foreground"
     conn = _connect(db_path)
     try:
         cur = conn.execute(
-            "INSERT INTO sessions (app_name, window_title, started_at, duration_seconds, last_heartbeat, date)"
-            " VALUES (?, ?, ?, 0, ?, ?)",
-            (app_name, window_title, started_at, started_at, date),
+            "INSERT INTO sessions (app_name, window_title, kind, started_at, duration_seconds, last_heartbeat, date)"
+            " VALUES (?, ?, ?, ?, 0, ?, ?)",
+            (app_name, window_title, kind, started_at, started_at, date),
         )
         conn.commit()
         return int(cur.lastrowid)
@@ -160,7 +167,7 @@ def get_sessions(
     conn = _connect(db_path)
     try:
         query = (
-            "SELECT id, app_name, window_title, started_at, ended_at,"
+            "SELECT id, app_name, window_title, kind, started_at, ended_at,"
             " duration_seconds, date FROM sessions"
         )
         conds: List[str] = []
@@ -180,10 +187,11 @@ def get_sessions(
                 "id": r[0],
                 "app_name": r[1],
                 "window_title": r[2],
-                "started_at": r[3],
-                "ended_at": r[4],
-                "duration_seconds": r[5],
-                "date": r[6],
+                "kind": r[3],
+                "started_at": r[4],
+                "ended_at": r[5],
+                "duration_seconds": r[6],
+                "date": r[7],
             }
             for r in rows
         ]

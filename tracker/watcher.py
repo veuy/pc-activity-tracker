@@ -127,7 +127,8 @@ class Watcher(threading.Thread):
                 self._start_session(key, app, "", now)
 
     def _start_session(self, key: str, app: str, title: str, started_at: float) -> None:
-        sid = storage.start_session(app, title, started_at=started_at)
+        kind = "audio" if key.startswith("audio:") else "foreground"
+        sid = storage.start_session(app, title, started_at=started_at, kind=kind)
         self._sessions[key] = {"id": sid, "app": app}
         log.info("session started: %s", app)
 

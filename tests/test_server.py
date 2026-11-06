@@ -3,6 +3,7 @@ import socket
 import threading
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 from tracker import config, server, storage
@@ -13,8 +14,8 @@ def test_api_endpoints(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "db_path", lambda: Path(db))
 
     storage.init_db()
-    s = storage.start_session("Code.exe", "main.py", started_at=1000.0, date="2026-10-20")
-    storage.end_session(s, ended_at=1360.0)
+    s = storage.start_session("Code.exe", "main.py", started_at=datetime(2026, 10, 20, 9, 0).timestamp())
+    storage.end_session(s, ended_at=datetime(2026, 10, 20, 9, 6).timestamp())
 
     httpd = server.make_server({"host": "127.0.0.1", "port": 0})
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
