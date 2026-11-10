@@ -7,7 +7,18 @@ import secrets
 import threading
 from datetime import date, timedelta
 
-from . import autostart, config, icon, logging_setup, report, server, single_instance, state, storage, watcher
+from . import (
+    autostart,
+    config,
+    icon,
+    logging_setup,
+    report,
+    server,
+    single_instance,
+    state,
+    storage,
+    watcher,
+)
 
 log = logging.getLogger(__name__)
 

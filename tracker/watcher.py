@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from typing import Any
 
 from . import config, state, storage, windows
 
@@ -25,7 +26,7 @@ class Watcher(threading.Thread):
         self._clock = clock if clock is not None else time.time
         self._stop_event = threading.Event()
         self._pause = threading.Event()
-        self._sessions = {}  # key -> {"id": int, "app": str}
+        self._sessions: dict[str, dict[str, Any]] = {}  # key -> {"id": int, "app": str}
         self._foreground_app = None
         self._heartbeat_interval = settings.get("heartbeat_interval_seconds", 30)
         self._last_heartbeat = 0.0
