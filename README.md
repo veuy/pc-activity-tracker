@@ -52,13 +52,32 @@ Other commands:
 ## Build the .exe
 
 ```powershell
-.venv\Scripts\python.exe -m pip install pyinstaller
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .venv\Scripts\python.exe -m PyInstaller packaging\tracker.spec
 ```
 
 This creates `dist\PC-Activity-Tracker.exe` (~21 MB, no Python needed).
 
 For a real installer with a Start Menu shortcut and auto-start, use `packaging\installer.iss` with [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+## Development
+
+Install the dev tools (tests, lint, type check, dependency audit):
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
+
+Run the checks:
+
+```powershell
+.venv\Scripts\python.exe -m ruff check .    # lint
+.venv\Scripts\python.exe -m mypy tracker    # type check
+.venv\Scripts\python.exe -m pytest          # tests
+.venv\Scripts\python.exe -m pip_audit       # dependency vulnerability scan
+```
+
+These run automatically on every push and pull request via GitHub Actions (`.github/workflows/ci.yml`). Pushing a `v*` tag builds the exe and attaches it to a GitHub Release (`.github/workflows/release.yml`).
 
 ## Tech stack
 

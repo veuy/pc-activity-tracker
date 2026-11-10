@@ -1,7 +1,7 @@
 """Native desktop window (pywebview) for the dashboard."""
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any
 
 
 class DashboardWindow:
@@ -16,7 +16,7 @@ class DashboardWindow:
         self.url = url
         self.title = title
         self.close_to_tray = close_to_tray
-        self._window = None
+        self._window: Any = None
         self._quitting = False
 
     def create(self, hidden: bool = False) -> None:

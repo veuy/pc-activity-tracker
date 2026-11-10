@@ -225,8 +225,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
+class _TrackerServer(ThreadingHTTPServer):
+    """HTTPServer that also carries the per-launch token and allowed hosts."""
+
+    token: str | None
+    allowed_hosts: set[str]
+
+
 def make_server(settings: dict, token: str | None = None) -> ThreadingHTTPServer:
-    httpd = ThreadingHTTPServer((settings["host"], settings["port"]), Handler)
+    httpd = _TrackerServer((settings["host"], settings["port"]), Handler)
     httpd.token = token
     allowed = set(_LOOPBACK_HOSTS)
     allowed.add(settings["host"])

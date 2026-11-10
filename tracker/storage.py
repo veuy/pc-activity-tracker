@@ -101,7 +101,7 @@ def start_session(
             (app_name, window_title, kind, started_at, started_at, date),
         )
         conn.commit()
-        return int(cur.lastrowid)
+        return cur.lastrowid or 0
     finally:
         conn.close()
 

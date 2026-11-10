@@ -68,7 +68,7 @@ def test_settings_api():
         )
         try:
             urllib.request.urlopen(req)
-            assert False, "expected 400 when not frozen"
+            raise AssertionError("expected 400 when not frozen")
         except urllib.error.HTTPError as e:
             assert e.code == 400
     finally:
@@ -86,15 +86,15 @@ def test_api_auth():
         # Missing token -> 403
         try:
             urllib.request.urlopen(f"{base}/api/status")
-            assert False, "expected 403 without token"
+            raise AssertionError("expected 403 without token")
         except urllib.error.HTTPError as e:
             assert e.code == 403
 
         # Wrong host (DNS rebinding) -> 403 even with the right token
         with socket.create_connection(("127.0.0.1", port)) as s:
             s.sendall(
-                f"GET /api/status?token=s3cret HTTP/1.1\r\n"
-                f"Host: evil.example.com\r\nConnection: close\r\n\r\n".encode()
+                "GET /api/status?token=s3cret HTTP/1.1\r\n"
+                "Host: evil.example.com\r\nConnection: close\r\n\r\n".encode()
             )
             status_line = s.recv(4096).split(b"\r\n", 1)[0]
         assert b"403" in status_line
@@ -108,7 +108,7 @@ def test_api_auth():
         )
         try:
             urllib.request.urlopen(req)
-            assert False, "expected 403 for cross-site origin"
+            raise AssertionError("expected 403 for cross-site origin")
         except urllib.error.HTTPError as e:
             assert e.code == 403
 
@@ -131,7 +131,7 @@ def test_invalid_date_returns_400():
             urllib.request.urlopen(
                 f"{base}/api/summary?range=custom&start=not-a-date&end=2026-10-20"
             )
-            assert False, "expected 400 for invalid date"
+            raise AssertionError("expected 400 for invalid date")
         except urllib.error.HTTPError as e:
             assert e.code == 400
     finally:
